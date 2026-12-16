@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="mn">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Шинэ жилийн Монита</title>
+<style>
+:root{--bg:#0a1f19;--bg2:#10283a;--gold:#f3c969;--red:#c8372d;--txt:#f6efe0;--mut:#a9b8ad;--card:rgba(255,255,255,.07);--line:rgba(243,201,105,.28)}
+*{box-sizing:border-box}
+html,body{margin:0;min-height:100%}
+body{font-family:Georgia,"Times New Roman",serif;color:var(--txt);background:linear-gradient(170deg,var(--bg),var(--bg2));min-height:100vh;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
+#snow{position:fixed;inset:0;pointer-events:none;z-index:0}
+main{position:relative;z-index:1;max-width:460px;margin:0 auto;padding:22px 16px 40px}
+h1{font-size:34px;margin:6px 0 2px;text-align:center;color:var(--gold);letter-spacing:.5px}
+.sub{text-align:center;color:var(--mut);margin:0 0 20px;font-size:15px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:18px;margin-bottom:14px;backdrop-filter:blur(6px)}
+.card h2{margin:0 0 10px;font-size:19px;color:var(--gold)}
+label{display:block;font-size:14px;color:var(--mut);margin:10px 0 5px}
+input{width:100%;padding:13px;border-radius:12px;border:1px solid var(--line);background:rgba(0,0,0,.3);color:var(--txt);font-size:16px;font-family:inherit}
+input:focus,button:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+button{font-family:inherit;font-size:16px;border:0;border-radius:12px;padding:13px 16px;cursor:pointer;width:100%;margin-top:12px;color:#fff;background:var(--red);font-weight:bold}
+button.alt{background:transparent;border:1px solid var(--gold);color:var(--gold)}
+button.gold{background:var(--gold);color:#2a1a05}
+button:disabled{opacity:.5}
+.row{display:flex;gap:10px}
+.err{color:#ff9d94;margin:10px 0 0;font-size:14px;min-height:18px}
+.ok{color:#9fe0b0}
+.cd{font-size:32px;text-align:center;color:var(--gold);margin:14px 0 4px;font-variant-numeric:tabular-nums}
+.center{text-align:center}
+.big{font-size:30px;color:var(--gold);text-align:center;margin:12px 0;padding:18px;border:2px dashed var(--gold);border-radius:16px}
+.bar{height:14px;border-radius:9px;background:rgba(0,0,0,.35);overflow:hidden;margin:8px 0}
+.bar i{display:block;height:100%;background:linear-gradient(90deg,var(--red),var(--gold));transition:width .6s}
+.li{display:flex;justify-content:space-between;padding:9px 0;border-bottom:1px solid rgba(255,255,255,.08);font-size:15px}
+.li:last-child{border:0}
+small{color:var(--mut)}
+.top{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px}
+.top button{width:auto;margin:0;padding:7px 12px;font-size:13px}
+@media (prefers-reduced-motion:reduce){#snow{display:none}}
+</style>
+</head>
+<body>
+<canvas id="snow"></canvas>
+<main><h1>🎄 Монита 🎁</h1><p class="sub">Шинэ жилийн нууц бэлэг солилцоо</p><div id="app"></div></main>
+
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script>
+// ===== ЭНД өөрийн Firebase түлхүүрийг хуулж тавина =====
+const firebaseConfig = {
+  apiKey: "", authDomain: "", projectId: "", storageBucket: "", messagingSenderId: "", appId: ""
+};
+// ======================================================
+const ADMIN="эрхэмбаяр", USE_FB=!!firebaseConfig.apiKey;
+const $=s=>document.querySelector(s), esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const te=new TextEncoder(), td=new TextDecoder();
+const b64=b=>btoa(String.fromCharCode(...new Uint8Array(b))), ub=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+const RSA={name:'RSA-OAEP',hash:'SHA-256'};
+const blank=()=>({settings:{},users:{},paired:false,enc:{}});
+let S=blank(), ses=null, plain=null, busy=false, pairing=false, msg='';
+
+/* ---------- Хадгалалт (Firebase эсвэл localStorage) ---------- */
+let tx, sub;
+if(USE_FB){
+  firebase.initializeApp(firebaseConfig);
+  const ref=firebase.firestore().collection('monita').doc('main');
+  tx=fn=>firebase.firestore().runTransaction(async t=>{const d=await t.get(ref);const st=d.exists?d.data():blank();st.settings=st.settings||{};st.users=st.users||{};st.enc=st.enc||{};fn(st);t.set(ref,st)});
+  sub=cb=>ref.onSnapshot(d=>cb(d.exists?Object.assign(blank(),d.data()):blank()));
+}else{
+  const K='monita_demo', rd=()=>Object.assign(blank(),JSON.parse(localStorage.getItem(K)||'null')||{});
+  tx=async fn=>{const st=rd();fn(st);localStorage.setItem(K,JSON.stringify(st));setTimeout(()=>onState(st),0)};
+  sub=cb=>{cb(rd());setInterval(()=>cb(rd()),2000)};
+}
+
+/* ---------- Нууцлал (WebCrypto) ---------- */
+const sha=async s=>[...new Uint8Array(await crypto.subtle.digest('SHA-256',te.encode(s)))].map(x=>x.toString(16).padStart(2,'0')).join('');
+async function dk(pin,salt){const k=await crypto.subtle.importKey('raw',te.encode(pin),'PBKDF2',false,['deriveKey']);return crypto.subtle.deriveKey({name:'PBKDF2',salt,iterations:150000,hash:'SHA-256'},k,{name:'AES-GCM',length:256},false,['encrypt','decrypt'])}
+
+/* ---------- Нэвтрэх / бүртгүүлэх ---------- */
+async function auth(mode,name,pin,silent){
+  name=name.trim().replace(/\s+/g,' ');
+  if(!name) return fail('Нэрээ оруулна уу.');
+  busy=true;msg='';render();
+  try{
+    if(name.toLowerCase()===ADMIN){
+      if(pin.length<4) throw 'Админ нууц үг дор хаяж 4 тэмдэгт байна.';
+      const h=await sha('admin:'+pin);
+      if(!S.settings.adminHash){await tx(st=>{if(!st.settings.adminHash)st.settings.adminHash=h})}
+      else if(S.settings.adminHash!==h) throw 'Админ нууц үг буруу байна.';
+      ses={admin:true,name:'Эрхэмбаяр'};
+    }else{
+      if(!/^\d{6}$/.test(pin)) throw 'Нууц код 6 оронтой тоо байх ёстой.';
+      const id=(await sha(name.toLowerCase())).slice(0,20), now=Date.now(), st=S.settings;
+      if(mode==='reg'){
+        if(S.users[id]) throw 'Энэ нэр бүртгэгдсэн байна. "Нэвтрэх" товчийг дарна уу.';
+        if(!st.drawStart||!st.drawEnd) throw 'Админ сугалааны хугацааг хараахан тохируулаагүй байна.';
+        if(now<st.drawStart) throw 'Сугалаа хараахан эхлээгүй байна.';
+        if(now>st.drawEnd) throw 'Сугалааны хугацаа дууссан байна.';
+        const kp=await crypto.subtle.generateKey({...RSA,modulusLength:2048,publicExponent:new Uint8Array([1,0,1])},true,['encrypt','decrypt']);
+        const pub=b64(await crypto.subtle.exportKey('spki',kp.publicKey));
+        const p8=await crypto.subtle.exportKey('pkcs8',kp.privateKey);
+        const salt=crypto.getRandomValues(new Uint8Array(16)), iv=crypto.getRandomValues(new Uint8Array(12));
+        const wk=b64(await crypto.subtle.encrypt({name:'AES-GCM',iv},await dk(pin,salt),p8));
+        await tx(s=>{if(s.users[id])throw 'Энэ нэр бүртгэгдсэн байна.';if(Date.now()>s.settings.drawEnd)throw 'Сугалааны хугацаа дууссан байна.';s.users[id]={name,pub,wk,salt:b64(salt),iv:b64(iv),gave:false,at:Date.now()}});
+        ses={id,name,priv:kp.privateKey};
+      }else{
+        const u=S.users[id]; if(!u) throw 'Ийм нэртэй хүн бүртгэгдээгүй байна.';
+        let p8; try{p8=await crypto.subtle.decrypt({name:'AES-GCM',iv:ub(u.iv)},await dk(pin,ub(u.salt)),ub(u.wk))}catch(e){throw 'Нууц код буруу байна.'}
+        ses={id,name:u.name,priv:await crypto.subtle.importKey('pkcs8',p8,RSA,false,['decrypt'])};
+      }
+    }
+    localStorage.setItem('monita_cred',JSON.stringify({name,pin}));
+    plain=null;
+  }catch(e){ if(!silent) msg=typeof e==='string'?e:'Алдаа гарлаа. Дахин оролдоно уу.'; ses=null }
+  busy=false;render();
+}
+function fail(m){msg=m;render()}
+function logout(){ses=null;plain=null;localStorage.removeItem('monita_cred');msg='';render()}
+
+/* ---------- Сугалаа хийх (хугацаа дууссаны дараа автоматаар) ---------- */
+async function doPair(){
+  if(pairing||S.paired||!S.settings.drawEnd||Date.now()<S.settings.drawEnd) return;
+  const ids=Object.keys(S.users), n=ids.length; if(n<2) return;
+  pairing=true;
+  try{
+    for(let i=n-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[ids[i],ids[j]]=[ids[j],ids[i]]}
+    const enc={};
+    for(let i=0;i<n;i++){ // санамсаргүй нэг тойрог: хэн ч өөрийгөө, хэн ч давхар сугалахгүй
+      const pk=await crypto.subtle.importKey('spki',ub(S.users[ids[i]].pub),RSA,false,['encrypt']);
+      enc[ids[i]]=b64(await crypto.subtle.encrypt({name:'RSA-OAEP'},pk,te.encode(S.users[ids[(i+1)%n]].name)));
+    }
+    await tx(s=>{if(s.paired||Object.keys(s.users).length!==n)throw 0;s.paired=true;s.enc=enc});
+  }catch(e){}
+  pairing=false;
+}
+async function reveal(){
+  if(busy||plain!==null||!ses||ses.admin||!S.paired||!S.enc[ses.id]||Date.now()<S.settings.revealAt) return;
+  busy=true;
+  try{plain=td.decode(await crypto.subtle.decrypt({name:'RSA-OAEP'},ses.priv,ub(S.enc[ses.id])))}catch(e){plain=''}
+  busy=false;render();
+}
+const gave=v=>tx(s=>{if(s.users[ses.id])s.users[ses.id].gave=v});
+async function saveSettings(){
+  const f=id=>{const v=$('#'+id).value;return v?new Date(v).getTime():null};
+  const ds=f('ds'),de=f('de'),ra=f('ra');
+  if(ds&&de&&de<=ds) return fail('Дуусах цаг нь эхлэх цагаас хойш байх ёстой.');
+  if(de&&ra&&ra<de) return fail('Нэр задрах цаг нь сугалаа дууссанаас хойш байх ёстой.');
+  await tx(s=>{Object.assign(s.settings,{drawStart:ds,drawEnd:de,revealAt:ra})});
+  msg='✅ Хадгалагдлаа.';render();
+}
+
+/* ---------- Дүрслэл ---------- */
+const fmt=ms=>{if(ms<=0)return '0 өдөр 00:00:00';const s=Math.floor(ms/1e3),d=Math.floor(s/86400),p=n=>String(n).padStart(2,'0');return `${d} өдөр ${p(Math.floor(s%86400/3600))}:${p(Math.floor(s%3600/60))}:${p(s%60)}`};
+const loc=ms=>{if(!ms)return '';const d=new Date(ms-new Date(ms).getTimezoneOffset()*6e4);return d.toISOString().slice(0,16)};
+const show=ms=>ms?new Date(ms).toLocaleString('mn-MN',{dateStyle:'medium',timeStyle:'short'}):'тохируулаагүй';
+const cd=ms=>`<div class="cd" data-t="${ms}">${fmt(ms-Date.now())}</div>`;
+const progress=()=>{const u=Object.values(S.users),n=u.length,g=u.filter(x=>x.gave).length,p=n?Math.round(g/n*100):0;
+  return `<div class="card"><h2>Бэлэг өгөлтийн явц</h2><div class="bar"><i style="width:${p}%"></i></div><small>${g} / ${n} хүн бэлгээ өгсөн (${p}%)</small></div>`};
+
+function render(){
+  const a=$('#app'), st=S.settings, now=Date.now(); let h='';
+  if(!ses){
+    const w=!st.drawStart||!st.drawEnd?'Сугалааны хугацааг админ тохируулаагүй байна.':now<st.drawStart?`Сугалаа эхлэхэд: ${cd(st.drawStart)}`:now<=st.drawEnd?`Сугалаа дуусахад: ${cd(st.drawEnd)}`:'Сугалааны бүртгэл хаагдсан.';
+    h=`<div class="card"><h2>Орох</h2><div class="center">${w}</div>
+    <label>Таны нэр</label><input id="nm" autocomplete="off" placeholder="жишээ нь: Сарангэрэл">
+    <label>Нууц код (6 оронтой тоо)</label><input id="pn" type="password" inputmode="numeric" maxlength="12" placeholder="••••••">
+    <small>Кодоо мартваас дахин сэргээх боломжгүй. Нэг нэр зөвхөн нэг удаа бүртгэгдэнэ.</small>
+    <button class="gold" id="breg" ${busy?'disabled':''}>🎁 Бүртгүүлж сугалах</button>
+    <button class="alt" id="bin" ${busy?'disabled':''}>Нэвтрэх</button>
+    <div class="err">${busy?'Түр хүлээнэ үү…':esc(msg)}</div></div>`+progress();
+  }else if(ses.admin){
+    const us=Object.values(S.users).sort((x,y)=>x.at-y.at);
+    h=`<div class="top"><b>Админ: Эрхэмбаяр</b><button class="alt" id="bout">Гарах</button></div>
+    <div class="card"><h2>Сугалах хугацаа</h2><label>Эхлэх</label><input id="ds" type="datetime-local" value="${loc(st.drawStart)}"><label>Дуусах</label><input id="de" type="datetime-local" value="${loc(st.drawEnd)}"></div>
+    <div class="card"><h2>Нэр задрах өдөр, цаг</h2><input id="ra" type="datetime-local" value="${loc(st.revealAt)}"><button class="gold" id="bsave">Хадгалах</button><div class="err ${msg[0]==='✅'?'ok':''}">${esc(msg)}</div></div>
+    <div class="card"><h2>Оролцогчид (${us.length})</h2><small>Хэн хэнд таарсныг хэн ч, админ ч харах боломжгүй. ${S.paired?'Сугалаа хийгдсэн 🔒':'Сугалаа хугацаа дууссаны дараа автоматаар хийгдэнэ.'}</small>
+    ${us.map(u=>`<div class="li"><span>${esc(u.name)}</span><span>${S.paired?'🔒 ':''}${u.gave?'🎁 өгсөн':'⏳'}</span></div>`).join('')||'<p>Одоогоор хэн ч бүртгүүлээгүй.</p>'}</div>`+progress();
+  }else{
+    const me=S.users[ses.id]||{}, ra=st.revealAt;
+    let body;
+    if(!ra) body='<p class="center">Нэр задрах цагийг админ хараахан тохируулаагүй байна.</p>';
+    else if(now<ra) body=`<p class="center">✅ Таны сугалаа амжилттай татагдлаа.<br>Задрах өдөр хүртэл түр хүлээнэ үү!</p>${cd(ra)}<p class="center"><small>Задрах цаг: ${show(ra)}</small></p>`;
+    else if(!S.paired) body='<p class="center">Сугалаа хараахан хийгдээгүй байна. Сугалааны хугацаа дууссаны дараа автоматаар хийгдэнэ.</p>';
+    else if(plain===null){body='<p class="center">Нэр задалж байна…</p>';reveal()}
+    else body=`<p class="center">Та энэ хүнд бэлэг өгнө:</p><div class="big">🎅 ${esc(plain)}</div>
+      <button class="${me.gave?'alt':'gold'}" id="bgave">${me.gave?'✅ Бэлгээ өгсөн (буцаах)':'🎁 Бэлгээ өгсөн'}</button>`;
+    h=`<div class="top"><b>Сайн уу, ${esc(ses.name)}!</b><button class="alt" id="bout">Гарах</button></div><div class="card">${body}</div>`+progress();
+  }
+  if(!USE_FB) h+='<p class="center"><small>⚠️ Туршилтын горим: Firebase холбогдоогүй, өгөгдөл зөвхөн энэ төхөөрөмж дээр хадгалагдана.</small></p>';
+  const keep=a.contains(document.activeElement)?document.activeElement.id:null,v={nm:$('#nm')?.value,pn:$('#pn')?.value};
+  a.innerHTML=h;
+  if(v.nm&&$('#nm'))$('#nm').value=v.nm; if(v.pn&&$('#pn'))$('#pn').value=v.pn; if(keep&&$('#'+keep)&&!/^b/.test(keep))$('#'+keep).focus();
+  const on=(i,f)=>$('#'+i)&&($('#'+i).onclick=f);
+  on('breg',()=>auth('reg',$('#nm').value,$('#pn').value)); on('bin',()=>auth('in',$('#nm').value,$('#pn').value));
+  on('bout',logout); on('bsave',saveSettings); on('bgave',()=>gave(!S.users[ses.id].gave));
+}
+function onState(st){
+  const before=JSON.stringify(S); S=st; doPair();
+  if(!ses){const c=JSON.parse(localStorage.getItem('monita_cred')||'null');if(c&&!busy&&!window._auto&&(Object.keys(S.users).length||S.settings.adminHash)){window._auto=1;auth('in',c.name,c.pin,true);return}}
+  if(JSON.stringify(S)!==before&&!(ses&&ses.admin&&document.activeElement&&/^(ds|de|ra)$/.test(document.activeElement.id)))render();
+}
+setInterval(()=>{document.querySelectorAll('[data-t]').forEach(e=>{const l=e.dataset.t-Date.now();e.textContent=fmt(l);if(l<=0&&!e.dataset.d){e.dataset.d=1;doPair();render()}})},1000);
+render();sub(onState);
+
+/* ---------- Цас ---------- */
+(()=>{const c=$('#snow'),x=c.getContext('2d');let W,H,f=[];
+const rs=()=>{W=c.width=innerWidth;H=c.height=innerHeight;f=Array.from({length:Math.min(90,W/5)},()=>({x:Math.random()*W,y:Math.random()*H,r:Math.random()*2.6+.8,v:Math.random()*.9+.4,d:Math.random()*6}))};
+addEventListener('resize',rs);rs();
+(function t(){x.clearRect(0,0,W,H);x.fillStyle='rgba(255,255,255,.85)';x.beginPath();f.forEach(p=>{p.y+=p.v;p.d+=.01;p.x+=Math.sin(p.d)*.5;if(p.y>H){p.y=-5;p.x=Math.random()*W}x.moveTo(p.x,p.y);x.arc(p.x,p.y,p.r,0,7)});x.fill();requestAnimationFrame(t)})()})();
+</script>
+</body>
+</html>
