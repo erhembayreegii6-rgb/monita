@@ -2,7 +2,8 @@
 <html lang="mn">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content=
+  "width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Шинэ жилийн Монита</title>
 <style>
 :root{--bg:#0a1f19;--bg2:#10283a;--gold:#f3c969;--red:#c8372d;--txt:#f6efe0;--mut:#a9b8ad;--card:rgba(255,255,255,.07);--line:rgba(243,201,105,.28)}
@@ -45,9 +46,15 @@ small{color:var(--mut)}
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
 <script>
-// ===== ЭНД өөрийн Firebase түлхүүрийг хуулж тавина =====
+// ===== monita-2026 Firebase тохиргоо =====
 const firebaseConfig = {
-  apiKey: "", authDomain: "", projectId: "", storageBucket: "", messagingSenderId: "", appId: ""
+  apiKey: "AIzaSyCgGTzg0GJgILLahktufHko-HxBZvsVZQI",
+  authDomain: "monita-2026.firebaseapp.com",
+  projectId: "monita-2026",
+  storageBucket: "monita-2026.firebasestorage.app",
+  messagingSenderId: "986034338837",
+  appId: "1:986034338837:web:9b0afd0937836268bea21c",
+  measurementId: "G-GG4Q4N4SWQ"
 };
 // ======================================================
 const ADMIN="эрхэмбаяр", USE_FB=!!firebaseConfig.apiKey;
@@ -124,7 +131,7 @@ async function doPair(){
   try{
     for(let i=n-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[ids[i],ids[j]]=[ids[j],ids[i]]}
     const enc={};
-    for(let i=0;i<n;i++){ // санамсаргүй нэг тойрог: хэн ч өөрийгөө, хэн ч давхар сугалахгүй
+    for(let i=0;i<n;i++){
       const pk=await crypto.subtle.importKey('spki',ub(S.users[ids[i]].pub),RSA,false,['encrypt']);
       enc[ids[i]]=b64(await crypto.subtle.encrypt({name:'RSA-OAEP'},pk,te.encode(S.users[ids[(i+1)%n]].name)));
     }
