@@ -31,7 +31,9 @@ button:disabled{opacity:.5}
 .big{font-size:30px;color:var(--gold);text-align:center;margin:12px 0;padding:18px;border:2px dashed var(--gold);border-radius:16px}
 .bar{height:14px;border-radius:9px;background:rgba(0,0,0,.35);overflow:hidden;margin:8px 0}
 .bar i{display:block;height:100%;background:linear-gradient(90deg,var(--red),var(--gold));transition:width .6s}
-.li{display:flex;justify-content:space-between;padding:9px 0;border-bottom:1px solid rgba(255,255,255,.08);font-size:15px}
+.li{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:9px 0;border-bottom:1px solid rgba(255,255,255,.08);font-size:15px}
+.li-act{display:flex;align-items:center;gap:8px}
+.del{width:auto;margin:0;padding:5px 10px;font-size:12px;border-radius:8px;background:rgba(200,55,45,.25);border:1px solid #ff9d94;color:#ffd0cb}
 .li:last-child{border:0}
 small{color:var(--mut)}
 .top{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px}
@@ -146,6 +148,20 @@ async function reveal(){
   busy=false;render();
 }
 const gave=v=>tx(s=>{if(s.users[ses.id])s.users[ses.id].gave=v});
+async function delUser(id,uName){
+  if(!ses||!ses.admin||busy) return;
+  if(!confirm(`"${uName}" оролцогчийг устгах уу? Хэрэв сугалаа хийгдсэн бол сугалааг цуцалж дахин татах шаардлагатай болно.`)) return;
+  busy=true;msg='';render();
+  try{
+    await tx(s=>{
+      if(s.users&&s.users[id]) delete s.users[id];
+      s.paired=false;
+      s.enc={};
+    });
+    msg='✅ Оролцогч устгагдлаа. Шаардлагатай бол сугалааны хугацааг дахин тохируулна уу.';
+  }catch(e){msg='Устгахад алдаа гарлаа.'}
+  busy=false;render();
+}
 async function saveSettings(){
   const f=id=>{const v=$('#'+id).value;return v?new Date(v).getTime():null};
   const ds=f('ds'),de=f('de'),ra=f('ra');
@@ -175,12 +191,12 @@ function render(){
     <button class="alt" id="bin" ${busy?'disabled':''}>Нэвтрэх</button>
     <div class="err">${busy?'Түр хүлээнэ үү…':esc(msg)}</div></div>`+progress();
   }else if(ses.admin){
-    const us=Object.values(S.users).sort((x,y)=>x.at-y.at);
+    const us=Object.entries(S.users).map(([id,u])=>({id,...u})).sort((x,y)=>x.at-y.at);
     h=`<div class="top"><b>Админ: Эрхэмбаяр</b><button class="alt" id="bout">Гарах</button></div>
     <div class="card"><h2>Сугалах хугацаа</h2><label>Эхлэх</label><input id="ds" type="datetime-local" value="${loc(st.drawStart)}"><label>Дуусах</label><input id="de" type="datetime-local" value="${loc(st.drawEnd)}"></div>
     <div class="card"><h2>Нэр задрах өдөр, цаг</h2><input id="ra" type="datetime-local" value="${loc(st.revealAt)}"><button class="gold" id="bsave">Хадгалах</button><div class="err ${msg[0]==='✅'?'ok':''}">${esc(msg)}</div></div>
     <div class="card"><h2>Оролцогчид (${us.length})</h2><small>Хэн хэнд таарсныг хэн ч, админ ч харах боломжгүй. ${S.paired?'Сугалаа хийгдсэн 🔒':'Сугалаа хугацаа дууссаны дараа автоматаар хийгдэнэ.'}</small>
-    ${us.map(u=>`<div class="li"><span>${esc(u.name)}</span><span>${S.paired?'🔒 ':''}${u.gave?'🎁 өгсөн':'⏳'}</span></div>`).join('')||'<p>Одоогоор хэн ч бүртгүүлээгүй.</p>'}</div>`+progress();
+    ${us.map(u=>`<div class="li"><span>${esc(u.name)}</span><div class="li-act"><span>${S.paired?'🔒 ':''}${u.gave?'🎁 өгсөн':'⏳'}</span><button class="del" data-del="${esc(u.id)}" data-nm="${esc(u.name)}" ${busy?'disabled':''}>🗑 Устгах</button></div></div>`).join('')||'<p>Одоогоор хэн ч бүртгүүлээгүй.</p>'}</div>`+progress();
   }else{
     const me=S.users[ses.id]||{}, ra=st.revealAt;
     let body;
@@ -199,6 +215,7 @@ function render(){
   const on=(i,f)=>$('#'+i)&&($('#'+i).onclick=f);
   on('breg',()=>auth('reg',$('#nm').value,$('#pn').value)); on('bin',()=>auth('in',$('#nm').value,$('#pn').value));
   on('bout',logout); on('bsave',saveSettings); on('bgave',()=>gave(!S.users[ses.id].gave));
+  document.querySelectorAll('[data-del]').forEach(b=>{b.onclick=()=>delUser(b.dataset.del,b.dataset.nm)});
 }
 function onState(st){
   const before=JSON.stringify(S); S=st; doPair();
